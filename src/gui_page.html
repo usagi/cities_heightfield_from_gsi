@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cities Heightfield from GSI — Studio</title>
+<style>
+:root {
+	--bg-0: #0b111b;
+	--bg-1: #111927;
+	--bg-2: #1a2436;
+	--bg-3: #24324a;
+	--border: #2a3a54;
+	--text-0: #f1f5f9;
+	--text-1: #cbd5e1;
+	--text-2: #94a3b8;
+	--accent: #38bdf8;
+	--accent-strong: #0284c7;
+	--accent-purple: #a78bfa;
+	--accent-amber: #fbbf24;
+	--ok: #34d399;
+	--danger: #f87171;
+	--font: "Yu Gothic UI", "Meiryo", "Hiragino Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body {
+	margin: 0; padding: 0; height: 100%; overflow: hidden;
+	background: var(--bg-0); color: var(--text-0); font-family: var(--font); font-size: 13px;
+}
+.app {
+	display: grid;
+	grid-template-rows: 50px 1fr 26px;
+	height: 100vh;
+}
+header {
+	display: flex; align-items: center; gap: 12px;
+	padding: 0 14px; background: var(--bg-1); border-bottom: 1px solid var(--border);
+}
+.brand {
+	display: flex; align-items: baseline; gap: 8px; white-space: nowrap;
+}
+.brand h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.02em; color: var(--text-0); }
+.brand .ver { font-size: 11px; color: var(--accent); background: rgba(56,189,248,0.12); padding: 1px 6px; border-radius: 4px; }
+.search-bar {
+	display: flex; flex: 1; max-width: 520px; gap: 6px; position: relative;
+}
+.search-bar input {
+	flex: 1; background: var(--bg-0); color: var(--text-0);
+	border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px;
+}
+.search-bar input:focus { outline: none; border-color: var(--accent); }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+button, select {
+	font-family: var(--font); font-size: 12.5px; border-radius: 6px;
+	border: 1px solid var(--border); background: var(--bg-2); color: var(--text-0);
+	padding: 6px 11px; cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+button:hover, select:hover { background: var(--bg-3); border-color: #3f557a; }
+button.primary {
+	background: linear-gradient(135deg, #0ea5e9, #0284c7);
+	border-color: #38bdf8; color: #fff; font-weight: 700;
+}
+button.primary:hover { filter: brightness(1.08); }
+button.success {
+	background: linear-gradient(135deg, #059669, #047857);
+	border-color: #34d399; color: #fff; font-weight: 700;
+}
+button.danger { border-color: #7f1d1d; color: #fca5a5; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.workspace {
+	display: grid;
+	grid-template-columns: 320px 1fr 380px;
+	min-height: 0;
+}
+.pane {
+	background: var(--bg-1); overflow-y: auto; padding: 12px;
+	display: flex; flex-direction: column; gap: 12px;
+}
+.pane-left { border-right: 1px solid var(--border); }
+.pane-right { border-left: 1px solid var(--border); }
+.card {
+	background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; padding: 11px;
+	display: flex; flex-direction: column; gap: 8px;
+}
+.card-title {
+	font-size: 12px; font-weight: 700; color: var(--accent);
+	text-transform: uppercase; letter-spacing: 0.04em; display: flex; justify-content: space-between; align-items: center;
+}
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.field label { color: var(--text-1); font-size: 12px; }
+.field small { color: var(--text-2); font-size: 11px; line-height: 1.35; }
+.field input[type="text"], .field input[type="number"], .field select {
+	width: 100%; background: var(--bg-0); color: var(--text-0);
+	border: 1px solid var(--border); border-radius: 5px; padding: 5px 8px; font-size: 12.5px;
+}
+.seg { display: flex; gap: 4px; background: var(--bg-0); padding: 3px; border-radius: 7px; border: 1px solid var(--border); }
+.seg button {
+	flex: 1; border: none; background: transparent; color: var(--text-2); padding: 5px 6px; font-weight: 600; border-radius: 5px;
+}
+.seg button.active { background: var(--bg-3); color: var(--text-0); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+.map-wrap {
+	position: relative; background: #070b12; overflow: hidden; user-select: none;
+}
+#mapCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
+#mapCanvas:active { cursor: grabbing; }
+.map-hud-top {
+	position: absolute; top: 10px; left: 10px; right: 10px;
+	display: flex; justify-content: space-between; pointer-events: none; gap: 8px;
+}
+.hud-pill {
+	pointer-events: auto; background: rgba(15, 23, 38, 0.88); backdrop-filter: blur(6px);
+	border: 1px solid var(--border); border-radius: 7px; padding: 6px 10px;
+	display: flex; align-items: center; gap: 8px; color: var(--text-1); font-size: 12px;
+}
+.map-hud-bottom {
+	position: absolute; bottom: 10px; left: 10px; right: 10px;
+	display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none;
+}
+.legend-list { display: flex; gap: 10px; flex-wrap: wrap; }
+.legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.search-dropdown {
+	position: absolute; top: 36px; left: 0; right: 0; z-index: 40;
+	background: var(--bg-1); border: 1px solid var(--accent); border-radius: 7px;
+	max-height: 250px; overflow-y: auto; box-shadow: 0 10px 28px rgba(0,0,0,0.6); display: none;
+}
+.search-item {
+	padding: 7px 10px; border-bottom: 1px solid var(--border); cursor: pointer;
+	display: flex; justify-content: space-between; gap: 8px;
+}
+.search-item:hover { background: var(--bg-3); }
+
+.preview-box {
+	position: relative; width: 100%; aspect-ratio: 1 / 1; background: #070b12;
+	border: 1px solid var(--border); border-radius: 7px; overflow: hidden;
+	display: flex; align-items: center; justify-content: center;
+}
+.preview-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+#glCanvas { width: 100%; height: 100%; display: none; cursor: grab; }
+.progress-track {
+	width: 100%; height: 8px; background: var(--bg-0); border-radius: 4px; overflow: hidden; border: 1px solid var(--border);
+}
+.progress-fill {
+	height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #34d399); transition: width 0.2s;
+}
+.stats-grid {
+	display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px;
+}
+.stat-cell {
+	background: var(--bg-0); border: 1px solid var(--border); border-radius: 5px; padding: 6px 8px;
+}
+.stat-cell .k { color: var(--text-2); font-size: 10.5px; }
+.stat-cell .v { color: var(--text-0); font-weight: 700; margin-top: 1px; }
+.guide-box {
+	background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.35);
+	border-radius: 6px; padding: 8px 10px; font-size: 11.5px; line-height: 1.5; color: var(--text-1);
+}
+.notice-banner {
+	background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.45);
+	border-radius: 6px; padding: 7px 9px; font-size: 11.5px; color: #a7f3d0; word-break: break-all;
+}
+.err-banner {
+	background: rgba(248, 113, 113, 0.14); border: 1px solid rgba(248, 113, 113, 0.5);
+	border-radius: 6px; padding: 7px 9px; font-size: 11.5px; color: #fecaca; word-break: break-all;
+}
+footer {
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 0 12px; background: var(--bg-1); border-top: 1px solid var(--border);
+	color: var(--text-2); font-size: 11.5px;
+}
+footer a { color: var(--accent); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="app">
+	<header>
+		<div class="brand">
+			<h1>Cities Heightfield from GSI</h1>
+			<span class="ver" id="verBadge">v2.0.0</span>
+		</div>
+		<div class="search-bar">
+			<input id="searchInput" type="text" placeholder="地名・住所・座標を検索（例: 羊蹄山 / 桜島 / 42.8267, 140.8114 / 北緯42度...）">
+			<button id="searchBtn" data-i18n="search">検索</button>
+			<div id="searchDropdown" class="search-dropdown"></div>
+		</div>
+		<select id="presetSelect" title="代表地プリセット"></select>
+		<div class="header-right">
+			<select id="baseTileSelect" title="地理院地図レイヤー">
+				<option value="std" data-i18n="tile_std">地理院 標準地図</option>
+				<option value="pale" data-i18n="tile_pale">地理院 淡色地図</option>
+				<option value="seamlessphoto" data-i18n="tile_photo">全国最新写真</option>
+				<option value="relief" data-i18n="tile_relief">色別標高図</option>
+				<option value="hillshademap" data-i18n="tile_hillshade">陰影起伏図</option>
+			</select>
+			<button id="langBtn">EN</button>
+			<button id="shutdownBtn" class="danger" data-i18n="quit">終了</button>
+		</div>
+	</header>
+
+	<div class="workspace">
+		<!-- Left Control Pane -->
+		<div class="pane pane-left">
+			<div class="card">
+				<div class="card-title"><span data-i18n="target_game">1. 対象ゲームと出力名</span></div>
+				<div class="seg">
+					<button id="btnCs1" type="button">Cities: Skylines 1</button>
+					<button id="btnCs2" type="button" class="active">Cities: Skylines II</button>
+				</div>
+				<div class="field" id="cs2LayersField">
+					<label data-i18n="cs2_layers">CS2 生成対象</label>
+					<select id="cs2LayersSelect">
+						<option value="both" data-i18n="cs2_both">Playable (14.34 km) + Worldmap (57.34 km) 両方</option>
+						<option value="playable" data-i18n="cs2_playable">Playable (14.34 km / 4096px) のみ</option>
+						<option value="worldmap" data-i18n="cs2_worldmap">Worldmap (57.34 km / 4096px) のみ</option>
+					</select>
+				</div>
+				<div class="field">
+					<label data-i18n="map_name">マップ名（ファイル名）</label>
+					<input id="mapNameInput" type="text" value="Mt_Yotei_Hokkaido">
+				</div>
+			</div>
+
+			<div class="card">
+				<div class="card-title"><span data-i18n="vertical_scale">2. 標高スケール・海面設定</span></div>
+				<div class="field-row">
+					<div class="field" style="flex:1">
+						<label data-i18n="sea_level">海面バイアス (Sea Level) [m]</label>
+						<input id="seaLevelInput" type="number" step="5" min="0" max="4000" value="100">
+					</div>
+					<div class="field" style="flex:1">
+						<label data-i18n="height_scale">最大標高幅 (Height Scale) [m]</label>
+						<input id="heightScaleInput" type="number" step="64" min="128" max="8192" value="4096">
+					</div>
+				</div>
+				<small data-i18n="scale_hint">実標高 0m がゲーム内の Sea Level になります（CS1標準: 40m/1024m、CS2推奨: 100m/4096m）。</small>
+			</div>
+
+			<div class="card">
+				<div class="card-title"><span data-i18n="seabed_water">3. 海岸・海底・河川・湖沼の地形補正</span></div>
+				<div class="field">
+					<label data-i18n="seabed_mode">海域・欠損域の生成方式</label>
+					<select id="seabedModeSelect">
+						<option value="smooth_shelf" data-i18n="seabed_smooth">砂浜・傾斜適応型なだらか海底棚（推奨）</option>
+						<option value="gsj_bathymetry" data-i18n="seabed_gsj">産総研 シームレス実海底地形 (GEBCO+GSJ)</option>
+						<option value="flat" data-i18n="seabed_flat">平坦な海底（旧 v1 互換）</option>
+					</select>
+				</div>
+				<div class="field-row">
+					<div class="field" style="flex:1">
+						<label data-i18n="seabed_depth">最大水深 [m]</label>
+						<input id="seabedDepthInput" type="number" step="5" min="0" max="1000" value="80">
+					</div>
+					<div class="field" style="flex:1">
+						<label data-i18n="shelf_width">遠浅シェルフ幅 [m]</label>
+						<input id="shelfWidthInput" type="number" step="50" min="50" max="5000" value="650">
+					</div>
+				</div>
+				<div class="field-row">
+					<div class="field" style="flex:1">
+						<label data-i18n="river_depth">河川の自動彫り込み深さ [m]</label>
+						<input id="riverDepthInput" type="number" step="0.5" min="0" max="30" value="4.0">
+					</div>
+					<div class="field" style="flex:1">
+						<label data-i18n="river_width">単線河川の半幅 [m]</label>
+						<input id="riverWidthInput" type="number" step="2" min="2" max="100" value="12">
+					</div>
+				</div>
+				<label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:2px;">
+					<input id="lakeDepthCheck" type="checkbox" checked>
+					<span data-i18n="lake_depth">国土地理院「湖水深タイル」で主要湖沼の湖底を再現</span>
+				</label>
+			</div>
+
+			<button id="generateBtn" class="primary" style="padding:11px;font-size:14px;" data-i18n="generate_btn">
+				ハイトマップを生成する (JGD2024 DEM)
+			</button>
+		</div>
+
+		<!-- Center Interactive GSI Map -->
+		<div class="map-wrap">
+			<canvas id="mapCanvas"></canvas>
+			<div class="map-hud-top">
+				<div class="hud-pill">
+					<strong id="placeLabelHud">-</strong>
+					<span id="coordHud" style="color:var(--accent);font-family:monospace;">-</span>
+					<button id="setMapCenterBtn" style="padding:3px 8px;font-size:11.5px;" data-i18n="use_view_center">表示中央に枠を移動</button>
+				</div>
+				<div class="hud-pill">
+					<button id="zoomOutBtn" style="padding:2px 8px;">−</button>
+					<span id="zoomHud">Z11</span>
+					<button id="zoomInBtn" style="padding:2px 8px;">＋</button>
+				</div>
+			</div>
+			<div class="map-hud-bottom">
+				<div class="hud-pill legend-list" id="frameLegendHud"></div>
+				<div class="hud-pill" style="font-size:11px;" data-i18n="map_tip">地図クリックで中心指定 / ドラッグで移動 / ホイールでズーム</div>
+			</div>
+		</div>
+
+		<!-- Right Preview & Export Inspector -->
+		<div class="pane pane-right">
+			<div id="errorBox" class="err-banner" style="display:none;"></div>
+			<div id="noticeBox" class="notice-banner" style="display:none;"></div>
+
+			<div class="card">
+				<div class="card-title">
+					<span data-i18n="preview_title">プレビュー & 3D 地形検査</span>
+					<div class="seg" style="width:155px;">
+						<button id="view2dBtn" type="button" class="active" data-i18n="view_2d">2D 段彩</button>
+						<button id="view3dBtn" type="button" data-i18n="view_3d">3D 地形</button>
+					</div>
+				</div>
+
+				<div id="progressArea" style="display:none;flex-direction:column;gap:5px;">
+					<div class="field-row">
+						<span id="progressMsg" style="font-size:11.5px;color:var(--text-1);">取得中...</span>
+						<button id="cancelBtn" style="padding:2px 7px;font-size:11px;" data-i18n="cancel_btn">キャンセル</button>
+					</div>
+					<div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+				</div>
+
+				<div id="layerTabs" class="seg" style="display:none;"></div>
+
+				<div class="preview-box">
+					<div id="emptyPreviewText" style="color:var(--text-2);text-align:center;padding:20px;" data-i18n="empty_preview">
+						左の「ハイトマップを生成する」を押すと、<br>測地成果2024 DEM（1m/5m/10m）＋河川＋海底を合成し<br>2D 段彩陰影図と 3D 地形プレビューを表示します。
+					</div>
+					<img id="previewImg" alt="Terrain Preview" style="display:none;">
+					<canvas id="glCanvas"></canvas>
+				</div>
+
+				<div id="exagRow" class="field-row" style="display:none;">
+					<label style="font-size:11.5px;color:var(--text-2);" data-i18n="exag">3D 高さ強調倍率</label>
+					<input id="exagSlider" type="range" min="1" max="5" step="0.25" value="2.2" style="flex:1;">
+					<span id="exagVal" style="font-size:11.5px;width:34px;text-align:right;">2.2×</span>
+				</div>
+
+				<div id="statsArea" class="stats-grid" style="display:none;">
+					<div class="stat-cell"><div class="k" data-i18n="st_res">出力解像度 / 範囲</div><div class="v" id="stRes">-</div></div>
+					<div class="stat-cell"><div class="k" data-i18n="st_elev">実標高 (最低 / 最高)</div><div class="v" id="stElev">-</div></div>
+					<div class="stat-cell"><div class="k" data-i18n="st_tiles">合成タイル数</div><div class="v" id="stTiles">-</div></div>
+					<div class="stat-cell"><div class="k" data-i18n="st_water">水域比率</div><div class="v" id="stWater">-</div></div>
+				</div>
+			</div>
+
+			<div class="card" id="exportCard" style="display:none;">
+				<div class="card-title"><span data-i18n="export_title">保存とマップエディタ読込ガイド</span></div>
+				<div class="guide-box" id="editorGuideBox"></div>
+				<button id="saveGameDirBtn" class="success" style="padding:9px;" data-i18n="save_game_dir">
+					ゲームの Heightmaps フォルダへ直接保存
+				</button>
+				<small id="detectedDirText" style="color:var(--text-2);word-break:break-all;font-size:11px;"></small>
+				<div id="downloadLinksBox" style="display:flex;flex-direction:column;gap:6px;margin-top:4px;"></div>
+				<div class="field" style="margin-top:4px;">
+					<label data-i18n="custom_dir">任意のローカルフォルダへ保存</label>
+					<div style="display:flex;gap:6px;">
+						<input id="customDirInput" type="text" placeholder="例: C:\Users\you\Desktop">
+						<button id="saveCustomDirBtn" data-i18n="save_btn">保存</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<footer>
+		<span id="footerAttribution">地図・標高データ出典: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院 (地理院タイル JGD2024)</a> / <a href="https://tiles.gsj.jp/tiles/elev/tiles.html" target="_blank" rel="noopener">産総研 シームレス標高タイル</a></span>
+		<span id="cursorCoordFooter">-</span>
+	</footer>
+</div>
+
+<script>
+(() => {
+	const I18N = {
+		ja: {
+			search: "検索", quit: "終了", target_game: "1. 対象ゲームと出力名",
+			tile_std: "地理院 標準地図", tile_pale: "地理院 淡色地図", tile_photo: "全国最新写真",
+			tile_relief: "色別標高図", tile_hillshade: "陰影起伏図",
+			cs2_layers: "CS2 生成対象",
+			cs2_both: "Playable (14.34 km) + Worldmap (57.34 km) 両方",
+			cs2_playable: "Playable (14.34 km / 4096px) のみ",
+			cs2_worldmap: "Worldmap (57.34 km / 4096px) のみ",
+			map_name: "マップ名（ファイル名）",
+			vertical_scale: "2. 標高スケール・海面設定", sea_level: "海面バイアス (Sea Level) [m]",
+			height_scale: "最大標高幅 (Height Scale) [m]",
+			scale_hint: "実標高 0m がゲーム内の Sea Level になります（CS1標準: 40m/1024m、CS2推奨: 100m/4096m）。",
+			seabed_water: "3. 海岸・海底・河川・湖沼の地形補正", seabed_mode: "海域・欠損域の生成方式",
+			seabed_smooth: "砂浜・傾斜適応型なだらか海底棚（推奨）",
+			seabed_gsj: "産総研 シームレス実海底地形 (GEBCO+GSJ)",
+			seabed_flat: "平坦な海底（旧 v1 互換）",
+			seabed_depth: "最大水深 [m]", shelf_width: "遠浅シェルフ幅 [m]",
+			river_depth: "河川の自動彫り込み深さ [m]", river_width: "単線河川の半幅 [m]",
+			lake_depth: "国土地理院「湖水深タイル」で主要湖沼の湖底を再現",
+			generate_btn: "ハイトマップを生成する (JGD2024 DEM)",
+			use_view_center: "表示中央に枠を移動",
+			map_tip: "地図クリックで中心指定 / ドラッグで移動 / ホイールでズーム",
+			preview_title: "プレビュー & 3D 地形検査", view_2d: "2D 段彩", view_3d: "3D 地形", cancel_btn: "キャンセル",
+			empty_preview: "左の「ハイトマップを生成する」を押すと、測地成果2024 DEM（1m/5m/10m）＋河川＋海底を合成し 2D 段彩陰影図と 3D 地形プレビューを表示します。",
+			exag: "3D 高さ強調倍率", st_res: "出力解像度 / 範囲", st_elev: "実標高 (最低 / 最高)",
+			st_tiles: "合成タイル数", st_water: "水域比率", export_title: "保存とマップエディタ読込ガイド",
+			save_game_dir: "ゲームの Heightmaps フォルダへ直接保存",
+			custom_dir: "任意のローカルフォルダへ保存", save_btn: "保存"
+		},
+		en: {
+			search: "Search", quit: "Quit", target_game: "1. Target Game & Output Name",
+			tile_std: "GSI Standard Map", tile_pale: "GSI Pale Map", tile_photo: "GSI Aerial Photo",
+			tile_relief: "GSI Color Relief", tile_hillshade: "GSI Hillshade",
+			cs2_layers: "CS2 Output Layers",
+			cs2_both: "Both Playable (14.34 km) + Worldmap (57.34 km)",
+			cs2_playable: "Playable Only (14.34 km / 4096px)",
+			cs2_worldmap: "Worldmap Only (57.34 km / 4096px)",
+			map_name: "Map Name (Filename Stem)",
+			vertical_scale: "2. Vertical Scale & Sea Level", sea_level: "Sea Level Bias [m]",
+			height_scale: "Height Scale [m]",
+			scale_hint: "Real 0 m maps to Sea Level in-game (CS1 default: 40m/1024m, CS2 recommended: 100m/4096m).",
+			seabed_water: "3. Coastline, Seabed, Rivers & Lakes", seabed_mode: "Ocean / No-Data Synthesis",
+			seabed_smooth: "Smooth Slope-Adaptive Coastal Shelf (Recommended)",
+			seabed_gsj: "GSJ Seamless Bathymetry (GEBCO + Coastal)",
+			seabed_flat: "Flat Seabed (Legacy v1)",
+			seabed_depth: "Max Seabed Depth [m]", shelf_width: "Coastal Shelf Width [m]",
+			river_depth: "River Carving Depth [m]", river_width: "River Half-Width [m]",
+			lake_depth: "Apply GSI Lake Bathymetry Tiles",
+			generate_btn: "Generate Heightfield (JGD2024 DEM)",
+			use_view_center: "Move Frame Here",
+			map_tip: "Click to set center / Drag to pan / Wheel to zoom",
+			preview_title: "Preview & 3D Terrain Inspector", view_2d: "2D Relief", view_3d: "3D Terrain", cancel_btn: "Cancel",
+			empty_preview: "Click 'Generate Heightfield' to composite JGD2024 DEM (1m/5m/10m), rivers, and coastal seabed.",
+			exag: "3D Vertical Exaggeration", st_res: "Resolution / Span", st_elev: "Elevation (Min / Max)",
+			st_tiles: "Tiles Stitched", st_water: "Water Ratio", export_title: "Export & Map Editor Guide",
+			save_game_dir: "Save Directly to Game Heightmaps Folder",
+			custom_dir: "Save to Custom Local Folder", save_btn: "Save"
+		}
+	};
+
+	let lang = "ja";
+	let vm = null;
+	let selectedLayerIdx = 0;
+	let previewMode = "2d"; // "2d" | "3d"
+	let activeMesh = null;
+	let pollTimer = null;
+
+	// --- Zero-CDN Slippy Map State ---
+	const mapCanvas = document.getElementById("mapCanvas");
+	const mapCtx = mapCanvas.getContext("2d");
+	const tileCache = new Map();
+	let mapView = { lat: 42.8267, lon: 140.8114, zoom: 10, baseId: "std" };
+	let dragState = null;
+
+	function lonToWorldPx(lon, z) { return ((lon + 180) / 360) * 256 * (1 << z); }
+	function latToWorldPx(lat, z) {
+		const r = Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180;
+		return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 256 * (1 << z);
+	}
+	function worldPxToLon(px, z) { return (px / (256 * (1 << z))) * 360 - 180; }
+	function worldPxToLat(py, z) {
+		const n = Math.PI - (2 * Math.PI * py) / (256 * (1 << z));
+		return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+	}
+
+	function tileExt(id) { return id === "seamlessphoto" ? "jpg" : "png"; }
+
+	function getTileImg(id, z, x, y) {
+		const maxT = 1 << z;
+		if (y < 0 || y >= maxT) return null;
+		const wx = ((x % maxT) + maxT) % maxT;
+		const key = `${id}/${z}/${wx}/${y}`;
+		if (tileCache.has(key)) return tileCache.get(key);
+		const img = new Image();
+		img.crossOrigin = "anonymous";
+		img.onload = () => requestAnimationFrame(drawMap);
+		img.src = `https://cyberjapandata.gsi.go.jp/xyz/${id}/${z}/${wx}/${y}.${tileExt(id)}`;
+		if (tileCache.size > 450) {
+			const firstKey = tileCache.keys().next().value;
+			tileCache.delete(firstKey);
+		}
+		tileCache.set(key, img);
+		return img;
+	}
+
+	function resizeMapCanvas() {
+		const rect = mapCanvas.parentElement.getBoundingClientRect();
+		const dpr = window.devicePixelRatio || 1;
+		mapCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+		mapCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+		mapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		drawMap();
+	}
+
+	function drawMap() {
+		const w = mapCanvas.clientWidth;
+		const h = mapCanvas.clientHeight;
+		mapCtx.fillStyle = "#08101c";
+		mapCtx.fillRect(0, 0, w, h);
+
+		const z = mapView.zoom;
+		const cx = lonToWorldPx(mapView.lon, z);
+		const cy = latToWorldPx(mapView.lat, z);
+		const leftPx = cx - w / 2;
+		const topPx = cy - h / 2;
+
+		const tx0 = Math.floor(leftPx / 256);
+		const ty0 = Math.floor(topPx / 256);
+		const tx1 = Math.floor((leftPx + w) / 256);
+		const ty1 = Math.floor((topPx + h) / 256);
+
+		for (let ty = ty0; ty <= ty1; ty++) {
+			for (let tx = tx0; tx <= tx1; tx++) {
+				const img = getTileImg(mapView.baseId, z, tx, ty);
+				const sx = Math.floor(tx * 256 - leftPx);
+				const sy = Math.floor(ty * 256 - topPx);
+				if (img && img.complete && img.naturalWidth > 0) {
+					mapCtx.drawImage(img, sx, sy, 256, 256);
+				}
+			}
+		}
+
+		// Draw Rust-computed capture frames!
+		if (vm && vm.capture_frames) {
+			for (const f of vm.capture_frames) {
+				const x0 = lonToWorldPx(f.west, z) - leftPx;
+				const x1 = lonToWorldPx(f.east, z) - leftPx;
+				const y0 = latToWorldPx(f.north, z) - topPx;
+				const y1 = latToWorldPx(f.south, z) - topPx;
+				const bw = x1 - x0;
+				const bh = y1 - y0;
+
+				mapCtx.save();
+				mapCtx.strokeStyle = f.color;
+				mapCtx.lineWidth = f.style === "solid" ? 2.4 : 1.6;
+				if (f.style === "dashed") mapCtx.setLineDash([6, 4]);
+				if (f.style === "solid") {
+					mapCtx.fillStyle = "rgba(56, 189, 248, 0.08)";
+					mapCtx.fillRect(x0, y0, bw, bh);
+				}
+				mapCtx.strokeRect(x0, y0, bw, bh);
+				if (bw > 48) {
+					mapCtx.setLineDash([]);
+					mapCtx.font = "bold 11px sans-serif";
+					const tw = mapCtx.measureText(f.label).width + 10;
+					mapCtx.fillStyle = "rgba(11, 17, 27, 0.82)";
+					mapCtx.fillRect(x0 + 3, y0 + 3, tw, 17);
+					mapCtx.fillStyle = f.color;
+					mapCtx.fillText(f.label, x0 + 8, y0 + 15);
+				}
+				mapCtx.restore();
+			}
+
+			// Target center crosshair
+			const tx = lonToWorldPx(vm.lon, z) - leftPx;
+			const ty = latToWorldPx(vm.lat, z) - topPx;
+			mapCtx.save();
+			mapCtx.strokeStyle = "#f43f5e";
+			mapCtx.lineWidth = 2;
+			mapCtx.beginPath();
+			mapCtx.moveTo(tx - 10, ty); mapCtx.lineTo(tx + 10, ty);
+			mapCtx.moveTo(tx, ty - 10); mapCtx.lineTo(tx, ty + 10);
+			mapCtx.stroke();
+			mapCtx.restore();
+		}
+		document.getElementById("zoomHud").textContent = `Z${z}`;
+	}
+
+	mapCanvas.addEventListener("mousedown", (e) => {
+		if (e.button !== 0) return;
+		dragState = { startX: e.clientX, startY: e.clientY, origLon: mapView.lon, origLat: mapView.lat, moved: false };
+	});
+	window.addEventListener("mousemove", (e) => {
+		const rect = mapCanvas.getBoundingClientRect();
+		if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+			const z = mapView.zoom;
+			const cx = lonToWorldPx(mapView.lon, z) + (e.clientX - rect.left - rect.width / 2);
+			const cy = latToWorldPx(mapView.lat, z) + (e.clientY - rect.top - rect.height / 2);
+			document.getElementById("cursorCoordFooter").textContent =
+				`Cursor: ${worldPxToLat(cy, z).toFixed(5)}°N, ${worldPxToLon(cx, z).toFixed(5)}°E`;
+		}
+		if (!dragState) return;
+		const dx = e.clientX - dragState.startX;
+		const dy = e.clientY - dragState.startY;
+		if (Math.hypot(dx, dy) > 4) dragState.moved = true;
+		if (dragState.moved) {
+			const z = mapView.zoom;
+			const nx = lonToWorldPx(dragState.origLon, z) - dx;
+			const ny = latToWorldPx(dragState.origLat, z) - dy;
+			mapView.lon = Math.max(-180, Math.min(180, worldPxToLon(nx, z)));
+			mapView.lat = Math.max(-84, Math.min(84, worldPxToLat(ny, z)));
+			drawMap();
+		}
+	});
+	window.addEventListener("mouseup", async (e) => {
+		if (!dragState) return;
+		const wasClick = !dragState.moved;
+		dragState = null;
+		if (wasClick && e.target === mapCanvas) {
+			const rect = mapCanvas.getBoundingClientRect();
+			const z = mapView.zoom;
+			const cx = lonToWorldPx(mapView.lon, z) + (e.clientX - rect.left - rect.width / 2);
+			const cy = latToWorldPx(mapView.lat, z) + (e.clientY - rect.top - rect.height / 2);
+			await sendCommand({ cmd: "set_center", lat: worldPxToLat(cy, z), lon: worldPxToLon(cx, z), label: null }, false);
+		}
+	});
+	mapCanvas.addEventListener("wheel", (e) => {
+		e.preventDefault();
+		const rect = mapCanvas.getBoundingClientRect();
+		const mx = e.clientX - rect.left - rect.width / 2;
+		const my = e.clientY - rect.top - rect.height / 2;
+		const oldZ = mapView.zoom;
+		const newZ = Math.max(5, Math.min(16, oldZ + (e.deltaY < 0 ? 1 : -1)));
+		if (newZ === oldZ) return;
+		const focusLon = worldPxToLon(lonToWorldPx(mapView.lon, oldZ) + mx, oldZ);
+		const focusLat = worldPxToLat(latToWorldPx(mapView.lat, oldZ) + my, oldZ);
+		mapView.zoom = newZ;
+		mapView.lon = worldPxToLon(lonToWorldPx(focusLon, newZ) - mx, newZ);
+		mapView.lat = worldPxToLat(latToWorldPx(focusLat, newZ) - my, newZ);
+		drawMap();
+	}, { passive: false });
+
+	// --- Universal WebGL1 + 2D Canvas Fallback 3D Terrain & Water Orbit Viewer ---
+	const glCanvas = document.getElementById("glCanvas");
+	let orbit = { yaw: -0.65, pitch: 0.62, dist: 1.85, exag: 2.2, dragging: false, lx: 0, ly: 0 };
+
+	glCanvas.addEventListener("pointerdown", (e) => {
+		orbit.dragging = true;
+		orbit.lx = e.clientX;
+		orbit.ly = e.clientY;
+		try { glCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+	});
+	glCanvas.addEventListener("pointermove", (e) => {
+		if (!orbit.dragging) return;
+		orbit.yaw -= (e.clientX - orbit.lx) * 0.01;
+		orbit.pitch = Math.max(0.15, Math.min(1.45, orbit.pitch + (e.clientY - orbit.ly) * 0.01));
+		orbit.lx = e.clientX; orbit.ly = e.clientY;
+		render3DMesh();
+	});
+	glCanvas.addEventListener("pointerup", () => { orbit.dragging = false; });
+	glCanvas.addEventListener("pointercancel", () => { orbit.dragging = false; });
+	glCanvas.addEventListener("wheel", (e) => {
+		e.preventDefault();
+		orbit.dist = Math.max(0.85, Math.min(3.6, orbit.dist * (e.deltaY > 0 ? 1.08 : 0.92)));
+		render3DMesh();
+	}, { passive: false });
+
+	let glState = null;
+	function initWebGL1() {
+		if (glState !== null) return glState.ok;
+		const ctxOpts = { preserveDrawingBuffer: true, antialias: true };
+		const gl = glCanvas.getContext("webgl", ctxOpts) || glCanvas.getContext("experimental-webgl", ctxOpts);
+		if (!gl) { glState = { ok: false }; return false; }
+		const vsSrc = `
+			attribute vec3 aPos;
+			attribute vec3 aCol;
+			uniform mat4 uMvp;
+			varying vec3 vCol;
+			void main() { gl_Position = uMvp * vec4(aPos, 1.0); vCol = aCol; }
+		`;
+		const fsSrc = `
+			precision mediump float;
+			uniform float uAlpha;
+			varying vec3 vCol;
+			void main() { gl_FragColor = vec4(vCol, uAlpha); }
+		`;
+		const compile = (type, src) => {
+			const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+			return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+		};
+		const vs = compile(gl.VERTEX_SHADER, vsSrc);
+		const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+		if (!vs || !fs) { glState = { ok: false }; return false; }
+		const prog = gl.createProgram();
+		gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+		if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { glState = { ok: false }; return false; }
+		glState = {
+			ok: true, gl, prog,
+			aPos: gl.getAttribLocation(prog, "aPos"),
+			aCol: gl.getAttribLocation(prog, "aCol"),
+			uMvp: gl.getUniformLocation(prog, "uMvp"),
+			uAlpha: gl.getUniformLocation(prog, "uAlpha"),
+			vbo: gl.createBuffer(), ibo: gl.createBuffer(), seaVbo: gl.createBuffer(),
+			idxCount: 0, uploadedMesh: null
+		};
+		return true;
+	}
+
+	function elevColor3f(h) {
+		if (h <= 0.0) {
+			const t = Math.sqrt(Math.min(1, -h / 60));
+			return [0.22 * (1 - t) + 0.07 * t, 0.55 * (1 - t) + 0.20 * t, 0.75 * (1 - t) + 0.42 * t];
+		}
+		if (h < 40) { const t = h / 40; return [0.43 + 0.15 * t, 0.71 + 0.06 * t, 0.46]; }
+		if (h < 300) { const t = (h - 40) / 260; return [0.58 + 0.25 * t, 0.77 - 0.05 * t, 0.46 + 0.06 * t]; }
+		if (h < 1200) { const t = (h - 300) / 900; return [0.83 - 0.22 * t, 0.72 - 0.23 * t, 0.52 - 0.14 * t]; }
+		return [0.88, 0.90, 0.94];
+	}
+
+	function buildMeshBuffers(mesh) {
+		const n = mesh.grid;
+		const span = Math.max(1000, mesh.span_m);
+		const verts = new Float32Array(n * n * 6);
+		const stepM = span / (n - 1);
+
+		for (let y = 0; y < n; y++) {
+			for (let x = 0; x < n; x++) {
+				const h = mesh.elevations[y * n + x];
+				const hl = mesh.elevations[y * n + Math.max(0, x - 1)];
+				const hr = mesh.elevations[y * n + Math.min(n - 1, x + 1)];
+				const hu = mesh.elevations[Math.max(0, y - 1) * n + x];
+				const hd = mesh.elevations[Math.min(n - 1, y + 1) * n + x];
+				const dzx = (hr - hl) / (2 * stepM);
+				const dzy = (hd - hu) / (2 * stepM);
+				const nx = -dzx * 2.2, ny = -dzy * 2.2, nz = 1.0;
+				const inv = 1 / Math.hypot(nx, ny, nz);
+				const shade = Math.max(0.25, (-0.51 * nx - 0.51 * ny + 0.69 * nz) * inv);
+				const light = 0.45 + 0.70 * shade;
+				const c = elevColor3f(h);
+
+				const off = (y * n + x) * 6;
+				verts[off] = (x / (n - 1)) - 0.5;
+				verts[off + 1] = (h / span) * orbit.exag;
+				verts[off + 2] = (y / (n - 1)) - 0.5;
+				verts[off + 3] = Math.min(1, c[0] * light);
+				verts[off + 4] = Math.min(1, c[1] * light);
+				verts[off + 5] = Math.min(1, c[2] * light);
+			}
+		}
+
+		const tris = (n - 1) * (n - 1) * 2;
+		const indices = new Uint16Array(tris * 3);
+		let ptr = 0;
+		for (let y = 0; y < n - 1; y++) {
+			for (let x = 0; x < n - 1; x++) {
+				const i0 = y * n + x, i1 = i0 + 1, i2 = i0 + n, i3 = i2 + 1;
+				indices[ptr++] = i0; indices[ptr++] = i2; indices[ptr++] = i1;
+				indices[ptr++] = i1; indices[ptr++] = i2; indices[ptr++] = i3;
+			}
+		}
+		return { verts, indices };
+	}
+
+	function mat4Mul(a, b) {
+		const o = new Float32Array(16);
+		for (let c = 0; c < 4; c++) {
+			for (let r = 0; r < 4; r++) {
+				o[c * 4 + r] = a[0 * 4 + r] * b[c * 4 + 0] + a[1 * 4 + r] * b[c * 4 + 1] + a[2 * 4 + r] * b[c * 4 + 2] + a[3 * 4 + r] * b[c * 4 + 3];
+			}
+		}
+		return o;
+	}
+
+	function render3DMesh() {
+		if (previewMode !== "3d" || !activeMesh) return;
+		const rect = glCanvas.parentElement.getBoundingClientRect();
+		const dpr = window.devicePixelRatio || 1;
+		glCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+		glCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+
+		if (!initWebGL1()) {
+			// Legacy 2D Canvas Isometric fallback (zero GPU requirement)
+			const ctx = glCanvas.getContext("2d");
+			ctx.fillStyle = "#070b12"; ctx.fillRect(0, 0, glCanvas.width, glCanvas.height);
+			const n = activeMesh.grid, span = Math.max(1000, activeMesh.span_m);
+			const cx = glCanvas.width * 0.5, cy = glCanvas.height * 0.55, sc = glCanvas.width * 0.52;
+			const cosY = Math.cos(orbit.yaw), sinY = Math.sin(orbit.yaw), sinP = Math.sin(orbit.pitch);
+			for (let y = 0; y < n; y += 2) {
+				for (let x = 0; x < n; x += 2) {
+					const h = activeMesh.elevations[y * n + x];
+					const ux = (x / (n - 1)) - 0.5, uz = (y / (n - 1)) - 0.5;
+					const rx = ux * cosY - uz * sinY;
+					const rz = ux * sinY + uz * cosY;
+					const sx = cx + rx * sc;
+					const sy = cy + (rz * sinP - (h / span) * orbit.exag) * sc;
+					const c = elevColor3f(h);
+					ctx.fillStyle = `rgb(${(c[0]*255)|0},${(c[1]*255)|0},${(c[2]*255)|0})`;
+					ctx.fillRect(sx, sy, 3, 3);
+				}
+			}
+			return;
+		}
+
+		const { gl, prog, aPos, aCol, uMvp, uAlpha, vbo, ibo, seaVbo } = glState;
+		const { verts, indices } = buildMeshBuffers(activeMesh);
+		gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+		gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
+		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+		gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+		const seaQuad = new Float32Array([
+			-0.5, 0.0, -0.5,  0.14, 0.62, 0.92,
+			 0.5, 0.0, -0.5,  0.14, 0.62, 0.92,
+			-0.5, 0.0,  0.5,  0.14, 0.62, 0.92,
+			 0.5, 0.0,  0.5,  0.14, 0.62, 0.92,
+		]);
+		gl.bindBuffer(gl.ARRAY_BUFFER, seaVbo);
+		gl.bufferData(gl.ARRAY_BUFFER, seaQuad, gl.STATIC_DRAW);
+
+		gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+		gl.clearColor(0.03, 0.05, 0.09, 1.0);
+		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+		gl.enable(gl.DEPTH_TEST);
+
+		const aspect = glCanvas.width / Math.max(1, glCanvas.height);
+		const f = 1.0 / Math.tan(0.38);
+		const near = 0.05, far = 12.0;
+		const proj = new Float32Array([
+			f / aspect, 0, 0, 0,
+			0, f, 0, 0,
+			0, 0, (far + near) / (near - far), -1,
+			0, 0, (2 * far * near) / (near - far), 0
+		]);
+
+		const ex = orbit.dist * Math.cos(orbit.pitch) * Math.sin(orbit.yaw);
+		const ey = orbit.dist * Math.sin(orbit.pitch);
+		const ez = orbit.dist * Math.cos(orbit.pitch) * Math.cos(orbit.yaw);
+		let zx = ex, zy = ey, zz = ez;
+		let zl = Math.hypot(zx, zy, zz); zx /= zl; zy /= zl; zz /= zl;
+		let xx = zz, xy = 0, xz = -zx;
+		let xl = Math.hypot(xx, xy, xz); xx /= xl; xz /= xl;
+		const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+		const view = new Float32Array([
+			xx, yx, zx, 0,
+			xy, yy, zy, 0,
+			xz, yz, zz, 0,
+			-(xx * ex + xy * ey + xz * ez), -(yx * ex + yy * ey + yz * ez), -(zx * ex + zy * ey + zz * ez), 1
+		]);
+
+		gl.useProgram(prog);
+		gl.uniformMatrix4fv(uMvp, false, mat4Mul(proj, view));
+
+		// Draw terrain mesh
+		gl.disable(gl.BLEND);
+		gl.uniform1f(uAlpha, 1.0);
+		gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+		gl.enableVertexAttribArray(aPos);
+		gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 24, 0);
+		gl.enableVertexAttribArray(aCol);
+		gl.vertexAttribPointer(aCol, 3, gl.FLOAT, false, 24, 12);
+		gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+
+		// Draw translucent Sea Level plane at y = 0.0 m
+		gl.enable(gl.BLEND);
+		gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+		gl.uniform1f(uAlpha, 0.42);
+		gl.bindBuffer(gl.ARRAY_BUFFER, seaVbo);
+		gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 24, 0);
+		gl.vertexAttribPointer(aCol, 3, gl.FLOAT, false, 24, 12);
+		gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+	}
+
+	async function loadActiveLayerMesh() {
+		if (!vm || !vm.layers || !vm.layers[selectedLayerIdx]) { activeMesh = null; return; }
+		const url = vm.layers[selectedLayerIdx].mesh_url;
+		try {
+			const res = await fetch(url);
+			if (res.ok) {
+				activeMesh = await res.json();
+				if (previewMode === "3d") render3DMesh();
+			}
+		} catch (_) {}
+	}
+
+	// --- State & Command Synchronization (`UiCommand` -> `SessionController` -> `UiViewModel`) ---
+	async function fetchState() {
+		const res = await fetch("/api/state");
+		if (res.ok) applyViewModel(await res.json(), false);
+	}
+
+	async function sendCommand(payload, panMapToCenter = true) {
+		document.getElementById("errorBox").style.display = "none";
+		const res = await fetch("/api/command", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(payload)
+		});
+		const data = await res.json();
+		if (!res.ok) {
+			const eb = document.getElementById("errorBox");
+			eb.textContent = data.error || "Command failed";
+			eb.style.display = "block";
+			return null;
+		}
+		applyViewModel(data, panMapToCenter);
+		return data;
+	}
+
+	function applyViewModel(nextVm, panMap) {
+		const prevGenId = vm && vm.job && vm.job.state === "succeeded" ? vm.job.gen_id : null;
+		vm = nextVm;
+		document.getElementById("verBadge").textContent = `v${vm.version}`;
+		const matchedPreset = vm.presets && vm.presets.find(p => p.name_ja === vm.place_label || p.name_en === vm.place_label);
+		document.getElementById("placeLabelHud").textContent = matchedPreset
+			? (lang === "ja" ? matchedPreset.name_ja : matchedPreset.name_en)
+			: vm.place_label;
+		document.getElementById("coordHud").textContent = `${vm.lat.toFixed(5)}°N, ${vm.lon.toFixed(5)}°E`;
+
+		if (panMap) {
+			mapView.lat = vm.lat;
+			mapView.lon = vm.lon;
+			mapView.zoom = vm.params.game === "cs2" && vm.params.cs2_layers !== "playable" ? 9 : 11;
+		}
+
+		// Presets select
+		const ps = document.getElementById("presetSelect");
+		if (ps.options.length === 0) {
+			const ph = document.createElement("option");
+			ph.value = "";
+			ph.textContent = lang === "ja" ? "★ 日本の代表マッププリセット..." : "★ Featured Japan Map Presets...";
+			ps.appendChild(ph);
+			for (const p of vm.presets) {
+				const opt = document.createElement("option");
+				opt.value = p.id; opt.textContent = lang === "ja" ? p.name_ja : p.name_en;
+				ps.appendChild(opt);
+			}
+		}
+
+		// Sync form controls (only when not actively typing inside them)
+		const activeEl = document.activeElement;
+		const isCs2 = vm.params.game === "cs2";
+		document.getElementById("btnCs1").classList.toggle("active", !isCs2);
+		document.getElementById("btnCs2").classList.toggle("active", isCs2);
+		document.getElementById("cs2LayersField").style.display = isCs2 ? "flex" : "none";
+		if (activeEl !== document.getElementById("mapNameInput")) document.getElementById("mapNameInput").value = vm.map_name;
+		document.getElementById("cs2LayersSelect").value = vm.params.cs2_layers;
+		if (activeEl !== document.getElementById("seaLevelInput")) document.getElementById("seaLevelInput").value = vm.params.sea_level_m;
+		if (activeEl !== document.getElementById("heightScaleInput")) document.getElementById("heightScaleInput").value = vm.params.height_scale_m;
+		document.getElementById("seabedModeSelect").value = vm.params.seabed_mode;
+		if (activeEl !== document.getElementById("seabedDepthInput")) document.getElementById("seabedDepthInput").value = vm.params.seabed_depth_m;
+		if (activeEl !== document.getElementById("shelfWidthInput")) document.getElementById("shelfWidthInput").value = vm.params.shelf_width_m;
+		if (activeEl !== document.getElementById("riverDepthInput")) document.getElementById("riverDepthInput").value = vm.params.river_depth_m;
+		if (activeEl !== document.getElementById("riverWidthInput")) document.getElementById("riverWidthInput").value = vm.params.river_half_width_m;
+		document.getElementById("lakeDepthCheck").checked = vm.params.enable_lake_depth;
+
+		// Frame legend
+		const leg = document.getElementById("frameLegendHud");
+		leg.innerHTML = vm.capture_frames.map(f =>
+			`<span><i class="legend-dot" style="background:${f.color}"></i>${f.label}</span>`
+		).join("");
+
+		// Notice / Saved paths
+		const nb = document.getElementById("noticeBox");
+		if (vm.saved_paths && vm.saved_paths.length > 0) {
+			nb.innerHTML = `<strong>保存完了:</strong><br>` + vm.saved_paths.join("<br>");
+			nb.style.display = "block";
+		} else if (vm.notice) {
+			nb.textContent = vm.notice;
+			nb.style.display = "block";
+		} else {
+			nb.style.display = "none";
+		}
+
+		// Job progress & polling
+		const running = vm.job.state === "running";
+		document.getElementById("generateBtn").disabled = running;
+		document.getElementById("progressArea").style.display = running ? "flex" : "none";
+		if (running) {
+			document.getElementById("progressMsg").textContent = vm.job.message;
+			document.getElementById("progressFill").style.width = `${Math.round(vm.job.fraction * 100)}%`;
+			if (!pollTimer) pollTimer = setInterval(fetchState, 350);
+		} else if (pollTimer) {
+			clearInterval(pollTimer); pollTimer = null;
+		}
+
+		if (vm.job.state === "failed") {
+			const eb = document.getElementById("errorBox");
+			eb.textContent = vm.job.error;
+			eb.style.display = "block";
+		}
+
+		// Generated layers & preview
+		if (vm.layers && vm.layers.length > 0) {
+			if (selectedLayerIdx >= vm.layers.length) selectedLayerIdx = 0;
+			const tabs = document.getElementById("layerTabs");
+			if (vm.layers.length > 1) {
+				tabs.style.display = "flex";
+				tabs.innerHTML = "";
+				vm.layers.forEach((l, idx) => {
+					const b = document.createElement("button");
+					b.type = "button";
+					b.className = idx === selectedLayerIdx ? "active" : "";
+					b.textContent = l.slug === "playable" ? "Playable (14.3 km)" : "Worldmap (57.3 km)";
+					b.onclick = () => { selectedLayerIdx = idx; renderSelectedLayer(); };
+					tabs.appendChild(b);
+				});
+			} else {
+				tabs.style.display = "none";
+			}
+			const curGenId = vm.job.state === "succeeded" ? vm.job.gen_id : null;
+			renderSelectedLayer(curGenId !== prevGenId);
+			document.getElementById("exportCard").style.display = "flex";
+			document.getElementById("detectedDirText").textContent = vm.detected_game_dir
+				? (lang === "ja" ? `保存先: ${vm.detected_game_dir}` : `Target folder: ${vm.detected_game_dir}`)
+				: (lang === "ja" ? "自動検出パスなし（下のフォルダ指定をご利用ください）" : "No auto-detected game path (use custom folder below)");
+			document.getElementById("saveGameDirBtn").disabled = !vm.detected_game_dir;
+		}
+
+		drawMap();
+	}
+
+	function renderSelectedLayer(reloadMesh = true) {
+		if (!vm || !vm.layers || !vm.layers[selectedLayerIdx]) return;
+		const l = vm.layers[selectedLayerIdx];
+		document.getElementById("emptyPreviewText").style.display = "none";
+		const img = document.getElementById("previewImg");
+		img.src = l.preview_url;
+
+		if (previewMode === "2d") {
+			img.style.display = "block";
+			glCanvas.style.display = "none";
+			document.getElementById("exagRow").style.display = "none";
+		} else {
+			img.style.display = "none";
+			glCanvas.style.display = "block";
+			document.getElementById("exagRow").style.display = "flex";
+		}
+
+		document.getElementById("statsArea").style.display = "grid";
+		document.getElementById("stRes").textContent = `${l.resolution_px}px / ${(l.physical_span_m/1000).toFixed(2)} km`;
+		document.getElementById("stElev").textContent = `${l.min_elevation_m.toFixed(1)}m .. +${l.max_elevation_m.toFixed(1)}m`;
+		document.getElementById("stTiles").textContent = `${l.tiles_fetched} tiles (Z${l.source_zoom})`;
+		document.getElementById("stWater").textContent = `${(l.water_ratio * 100).toFixed(1)}%`;
+
+		const guide = document.getElementById("editorGuideBox");
+		if (vm.params.game === "cs2") {
+			guide.innerHTML = lang === "ja"
+				? `<strong>Cities: Skylines II マップエディタ設定値:</strong><br>・<strong>Height Scale:</strong> <code>${l.height_scale_m} m</code><br>・<strong>Sea Level (水位):</strong> <code>${l.sea_level_m} m</code><br>・Playable と Worldmap は同一の Height Scale / Sea Level で完全一致します。`
+				: `<strong>Cities: Skylines II Map Editor Settings:</strong><br>• <strong>Height Scale:</strong> <code>${l.height_scale_m} m</code><br>• <strong>Sea Level:</strong> <code>${l.sea_level_m} m</code>`;
+		} else {
+			guide.innerHTML = lang === "ja"
+				? `<strong>Cities: Skylines 1 マップエディタ設定値:</strong><br>・<strong>Sea Level (海面水位):</strong> <code>${l.sea_level_m} m</code> (最大標高幅 1024 m 固定)<br>・Map Editor の「Import Heightmap」から読み込んでください。`
+				: `<strong>Cities: Skylines 1 Map Editor Settings:</strong><br>• <strong>Sea Level:</strong> <code>${l.sea_level_m} m</code> (1024 m full scale)`;
+		}
+
+		const dlBox = document.getElementById("downloadLinksBox");
+		dlBox.innerHTML = vm.layers.map(layer =>
+			`<a href="${layer.heightmap_url}" download="${layer.download_filename}" style="text-decoration:none;">
+				<button type="button" style="width:100%;">⬇ ${lang === "ja" ? "16-bit PNG をダウンロード" : "Download 16-bit PNG"} (${layer.download_filename})</button>
+			</a>`
+		).join("");
+
+		if (reloadMesh) loadActiveLayerMesh();
+		else if (previewMode === "3d") render3DMesh();
+	}
+
+	function pushSettings() {
+		sendCommand({
+			cmd: "update_settings",
+			map_name: document.getElementById("mapNameInput").value,
+			cs2_layers: document.getElementById("cs2LayersSelect").value,
+			sea_level_m: parseFloat(document.getElementById("seaLevelInput").value) || 0,
+			height_scale_m: parseFloat(document.getElementById("heightScaleInput").value) || 1024,
+			seabed_mode: document.getElementById("seabedModeSelect").value,
+			seabed_depth_m: parseFloat(document.getElementById("seabedDepthInput").value) || 0,
+			shelf_width_m: parseFloat(document.getElementById("shelfWidthInput").value) || 650,
+			river_depth_m: parseFloat(document.getElementById("riverDepthInput").value) || 0,
+			river_half_width_m: parseFloat(document.getElementById("riverWidthInput").value) || 12,
+			enable_lake_depth: document.getElementById("lakeDepthCheck").checked
+		}, false);
+	}
+
+	// --- UI Event Wiring ---
+	document.getElementById("btnCs1").onclick = () => sendCommand({ cmd: "set_game", game: "cs1" }, false);
+	document.getElementById("btnCs2").onclick = () => sendCommand({ cmd: "set_game", game: "cs2" }, false);
+	for (const id of ["mapNameInput","cs2LayersSelect","seaLevelInput","heightScaleInput","seabedModeSelect","seabedDepthInput","shelfWidthInput","riverDepthInput","riverWidthInput","lakeDepthCheck"]) {
+		document.getElementById(id).addEventListener("change", pushSettings);
+	}
+
+	document.getElementById("presetSelect").onchange = (e) => {
+		if (e.target.value) {
+			sendCommand({ cmd: "select_preset", id: e.target.value }, true);
+			e.target.value = "";
+		}
+	};
+	document.getElementById("baseTileSelect").onchange = (e) => { mapView.baseId = e.target.value; drawMap(); };
+	document.getElementById("zoomInBtn").onclick = () => { mapView.zoom = Math.min(16, mapView.zoom + 1); drawMap(); };
+	document.getElementById("zoomOutBtn").onclick = () => { mapView.zoom = Math.max(5, mapView.zoom - 1); drawMap(); };
+	document.getElementById("setMapCenterBtn").onclick = () => sendCommand({ cmd: "set_center", lat: mapView.lat, lon: mapView.lon, label: null }, false);
+
+	async function runSearch() {
+		const q = document.getElementById("searchInput").value.trim();
+		if (!q) return;
+		const updated = await sendCommand({ cmd: "search_location", query: q }, true);
+		const dd = document.getElementById("searchDropdown");
+		if (updated && updated.search_results && updated.search_results.length > 1) {
+			dd.innerHTML = "";
+			for (const hit of updated.search_results) {
+				const div = document.createElement("div");
+				div.className = "search-item";
+				div.innerHTML = `<span>${hit.title}</span><span style="color:var(--text-2);font-size:11px;">${hit.lat.toFixed(3)}, ${hit.lon.toFixed(3)}</span>`;
+				div.onclick = () => {
+					dd.style.display = "none";
+					sendCommand({ cmd: "set_center", lat: hit.lat, lon: hit.lon, label: hit.title }, true);
+				};
+				dd.appendChild(div);
+			}
+			dd.style.display = "block";
+		} else {
+			dd.style.display = "none";
+		}
+	}
+	document.getElementById("searchBtn").onclick = runSearch;
+	document.getElementById("searchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runSearch(); });
+	document.addEventListener("click", (e) => {
+		if (!e.target.closest(".search-bar")) document.getElementById("searchDropdown").style.display = "none";
+	});
+
+	document.getElementById("generateBtn").onclick = async () => {
+		await pushSettings();
+		await sendCommand({ cmd: "start_generate" }, false);
+	};
+	document.getElementById("cancelBtn").onclick = () => sendCommand({ cmd: "cancel_generate" }, false);
+	document.getElementById("saveGameDirBtn").onclick = () => sendCommand({ cmd: "save_to_game_dir" }, false);
+	document.getElementById("saveCustomDirBtn").onclick = () => {
+		const dir = document.getElementById("customDirInput").value.trim();
+		sendCommand({ cmd: "save_to_dir", dir }, false);
+	};
+
+	document.getElementById("view2dBtn").onclick = () => {
+		previewMode = "2d";
+		document.getElementById("view2dBtn").classList.add("active");
+		document.getElementById("view3dBtn").classList.remove("active");
+		renderSelectedLayer(false);
+	};
+	document.getElementById("view3dBtn").onclick = () => {
+		previewMode = "3d";
+		document.getElementById("view3dBtn").classList.add("active");
+		document.getElementById("view2dBtn").classList.remove("active");
+		renderSelectedLayer(false);
+	};
+	document.getElementById("exagSlider").oninput = (e) => {
+		orbit.exag = parseFloat(e.target.value);
+		document.getElementById("exagVal").textContent = `${orbit.exag.toFixed(1)}×`;
+		render3DMesh();
+	};
+
+	document.getElementById("langBtn").onclick = () => {
+		lang = lang === "ja" ? "en" : "ja";
+		document.getElementById("langBtn").textContent = lang === "ja" ? "EN" : "日本語";
+		const dict = I18N[lang];
+		document.querySelectorAll("[data-i18n]").forEach(el => {
+			const k = el.getAttribute("data-i18n");
+			if (dict[k]) el.textContent = dict[k];
+		});
+		document.getElementById("searchInput").placeholder = lang === "ja"
+			? "地名・住所・座標を検索（例: 羊蹄山 / 桜島 / 42.8267, 140.8114 / 北緯42度...）"
+			: "Search Japan place or coordinate (e.g. 羊蹄山 / 富士山 / 42.8267, 140.8114 / geo:...)";
+		document.getElementById("customDirInput").placeholder = lang === "ja"
+			? "例: C:\\Users\\you\\Desktop"
+			: "e.g. C:\\Users\\you\\Desktop";
+		document.getElementById("footerAttribution").innerHTML = lang === "ja"
+			? `地図・標高データ出典: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院 (地理院タイル JGD2024)</a> / <a href="https://tiles.gsj.jp/tiles/elev/tiles.html" target="_blank" rel="noopener">産総研 シームレス標高タイル</a>`
+			: `Map & DEM Sources: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">GSI Tiles (JGD2024)</a> / <a href="https://tiles.gsj.jp/tiles/elev/tiles.html" target="_blank" rel="noopener">GSJ Seamless Elevation Tiles</a>`;
+		const ps = document.getElementById("presetSelect");
+		ps.innerHTML = "";
+		if (vm) applyViewModel(vm, false);
+	};
+
+	document.getElementById("shutdownBtn").onclick = async () => {
+		await fetch("/api/shutdown", { method: "POST" });
+		document.body.innerHTML = `<div style="display:flex;height:100vh;align-items:center;justify-content:center;color:#94a3b8;font-size:15px;">Cities Heightfield from GSI を終了しました。このタブを閉じてください。</div>`;
+	};
+
+	window.addEventListener("resize", () => { resizeMapCanvas(); if (previewMode === "3d") render3DMesh(); });
+	resizeMapCanvas();
+	fetchState().then(() => { if (vm) applyViewModel(vm, true); });
+})();
+</script>
+</body>
+</html>

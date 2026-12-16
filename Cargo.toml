@@ -1,19 +1,32 @@
 [package]
 name = "cities_heightfield_from_gsi"
-version = "1.1.0"
-authors = ["Usagi Ito <usagi@WonderRabbitProject.net>"]
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+authors = ["USAGI.NETWORK / Usagi Ito <the@usagi.network>"]
 license = "MIT"
-description = "Height-field generator for Cities Skylines using GSI data"
+description = "Heightfield generator for Cities: Skylines I & II from GSI/GSJ JGD2024 DEM, lake bathymetry, and vector river tiles, featuring an interactive Web GUI and CLI."
+documentation = "https://docs.rs/cities_heightfield_from_gsi"
 repository = "https://github.com/usagi/cities_heightfield_from_gsi"
 readme = "README.md"
-keywords = [ "Cities-Skylines", "GSI", "generator", "height-field", "DEM" ]
-categories = [ "games", "visualization" ]
-exclude = [ "image/*" ]
+keywords = ["cities-skylines", "gsi", "heightmap", "dem", "gis"]
+categories = ["games", "science::geo", "visualization", "command-line-utilities"]
+exclude = ["image/*", ".vscode/*", ".github/*"]
 
 [dependencies]
-reqwest = "0.8.6"
-image = "0.19.0"
-lazy_static = "1.0.2"
-resize = "0.3.0"
-num = "0.2.0"
-getopts = "0.2.18"
+gsi = "2.0.0"
+gsj = { version = "2.0.0", features = ["http", "serde"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+lonlat = { version = "2.0.0", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+write-to-file = "2.0.0"
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
